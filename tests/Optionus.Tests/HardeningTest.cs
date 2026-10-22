@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -88,6 +89,24 @@ namespace Optionus.Tests
 			finally {
 				if (File.Exists (file))
 					File.Delete (file);
+			}
+		}
+
+		[Fact]
+		public void TypedValuesIgnoreCurrentCulture ()
+		{
+			var saved = CultureInfo.CurrentCulture;
+			try {
+				CultureInfo.CurrentCulture = new CultureInfo ("lt-LT"); // decimal comma
+				double ratio = 0;
+				var p = new OptionSet () {
+					{ "r=", (double v) => ratio = v },
+				};
+				p.Parse (new[]{"-r=1.5"});
+				Assert.Equal (1.5, ratio);
+			}
+			finally {
+				CultureInfo.CurrentCulture = saved;
 			}
 		}
 

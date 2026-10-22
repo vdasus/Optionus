@@ -112,6 +112,7 @@ The public API is otherwise unchanged.
 ## Changes compared to Mono.Options
 
 - Namespace `Optionus`; SDK-style project for `netstandard2.0` and `net10.0`
+- **Breaking:** typed values (`int`, `double`, `DateTime`, …) are converted with the invariant culture, so `-r=1.5` means 1.5 on every machine. Mono.Options used the current culture, where `1.5` fails on a machine with a decimal comma (`lt-LT`, `de-DE`, …)
 - Response files are closed when parsing fails part-way; previously the file handle stayed open until garbage collection
 - `ArgumentSource.GetArgumentsFromFile` opens the file on first enumeration, so an enumerable that is never enumerated does not leak a handle
 - A response file that includes itself, directly or indirectly, raises `OptionException` instead of recursing until resources run out (nesting limit: 64)

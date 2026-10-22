@@ -107,7 +107,7 @@
 //  };
 //
 // System.ComponentModel.TypeConverter is also supported, allowing the use of
-// custom data types in the callback type; TypeConverter.ConvertFromString()
+// custom data types in the callback type; TypeConverter.ConvertFromInvariantString()
 // is used to convert the value option to an instance of the specified
 // type:
 //
@@ -485,7 +485,7 @@ namespace Optionus
 			try {
 				if (value != null) {
 					TypeConverter conv = TypeDescriptor.GetConverter (targetType);
-					t = (T) conv.ConvertFromString (value);
+					t = (T) conv.ConvertFromInvariantString (value);
 				}
 			}
 			catch (Exception e) {
