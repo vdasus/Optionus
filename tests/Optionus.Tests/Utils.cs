@@ -27,6 +27,7 @@
 //
 
 using System;
+using System.Text.RegularExpressions;
 
 namespace Optionus.Tests
 {
@@ -41,7 +42,8 @@ namespace Optionus.Tests
 			}
 			catch (Exception e) {
 				actualType    = e.GetType ();
-				actualMessage = e.Message;
+				// .NET Framework formats ArgumentException as "...\r\nParameter name: x"
+				actualMessage = Regex.Replace (e.Message, @"\r?\nParameter name: (\w+)$", " (Parameter '$1')");
 				if (!object.Equals (actualType, exception))
 					stack = e.ToString ();
 			}
