@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net10.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageId>Optionus</PackageId>
+    <Description>Getopt::Long-inspired command-line option parser. Fork of Mono.Options / NDesk.Options.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Authors>Jonathan Pryor;Federico Di Gregorio;Rolf Bjarne Kvinge;vdasus</Authors>
+    <Copyright>Copyright (C) 2008 Novell, 2009 Federico Di Gregorio, 2012 Xamarin Inc, 2017 Microsoft Corporation, 2026 vdasus</Copyright>
+    <PackageTags>command-line;cli;options;getopt;argument-parser;ndesk-options;mono-options</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/vdasus/Optionus</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/vdasus/Optionus</PackageProjectUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

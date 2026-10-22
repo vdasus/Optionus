@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Optionus/Optionus.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Optionus.Tests/Optionus.Tests.csproj" />
+  </Folder>
+</Solution>
