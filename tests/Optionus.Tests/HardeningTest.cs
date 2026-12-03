@@ -111,6 +111,60 @@ namespace Optionus.Tests
 		}
 
 		[Fact]
+		[Trait ("Category", "Security")]
+		public void MissingResponseFileRaisesOptionException ()
+		{
+			string file = Path.Combine (Path.GetTempPath (), Guid.NewGuid ().ToString ("N"));
+			var p = new OptionSet () {
+				{ "v", v => {} },
+				new ResponseFileSource (),
+			};
+			var e = Assert.Throws<OptionException> (() => p.Parse (new[]{"@" + file}));
+			Assert.Equal (file, e.OptionName);
+			Assert.IsType<FileNotFoundException> (e.InnerException);
+		}
+
+		[Fact]
+		public void RequiredOptionBeforeDoubleDashIsReportedWithDefaultHandler ()
+		{
+			string o = null;
+			var files = new List<string> ();
+			var p = new OptionSet () {
+				{ "o=", v => o = v },
+				{ "<>", v => files.Add (v) },
+			};
+			var e = Assert.Throws<OptionException> (() => p.Parse (new[]{"-o", "--", "x"}));
+			Assert.Equal ("-o", e.OptionName);
+			Assert.Empty (files);
+		}
+
+		[Fact]
+		public void BooleanSuffixIsNotAppliedToOptionsWithValues ()
+		{
+			int count = 5;
+			string n = null;
+			var p = new OptionSet () {
+				{ "count=", (int v) => count = v },
+				{ "n=", v => n = v },
+			};
+			var extra = p.Parse (new[]{"--count-", "-n-"});
+			Assert.Equal (5, count);
+			Assert.Equal (new[]{"--count-"}, extra);
+			Assert.Equal ("-", n);
+		}
+
+		[Fact]
+		public void CommandHelpWithBracesIsWrittenAsIs ()
+		{
+			var output = new StringWriter ();
+			var c = new CommandSet ("s", output, new StringWriter ()) {
+				new Command ("x", "emits } and {braces}"),
+			};
+			Assert.Equal (0, c.Run (new[]{"help"}));
+			Assert.Contains ("emits } and {braces}", output.ToString ());
+		}
+
+		[Fact]
 		public void CompletionsIgnoreLeadingWhitespace ()
 		{
 			var c = new CommandSet ("s") {

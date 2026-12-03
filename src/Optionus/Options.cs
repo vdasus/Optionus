@@ -609,7 +609,17 @@ namespace Optionus
 
 		public static IEnumerable<string> GetArgumentsFromFile (string file)
 		{
-			using (TextReader reader = File.OpenText (file)) {
+			TextReader reader;
+			try {
+				reader = File.OpenText (file);
+			}
+			catch (Exception e) when (e is IOException || e is UnauthorizedAccessException ||
+					e is ArgumentException || e is NotSupportedException) {
+				// Callers catch OptionException for bad user input; a missing file is bad input, not a crash.
+				throw new OptionException (
+						string.Format ("Cannot read response file '{0}': {1}", file, e.Message), file, e);
+			}
+			using (reader) {
 				foreach (string arg in GetArguments (reader))
 					yield return arg;
 			}
@@ -1006,6 +1016,10 @@ namespace Optionus
 			foreach (string argument in ae) {
 				++c.OptionIndex;
 				if (argument == "--") {
+					// An option still waiting for its value gets none from after "--": report it now,
+					// before the default handler "<>" takes over c.Option and drops it.
+					if (c.Option != null)
+						c.Option.Invoke (c);
 					process = false;
 					continue;
 				}
@@ -1179,7 +1193,8 @@ namespace Optionus
 			Option p;
 			string rn;
 			if (n.Length >= 1 && (n [n.Length-1] == '+' || n [n.Length-1] == '-') &&
-					Contains ((rn = n.Substring (0, n.Length-1)))) {
+					Contains ((rn = n.Substring (0, n.Length-1))) &&
+					this [rn].OptionValueType == OptionValueType.None) {
 				p = this [rn];
 				string v = n [n.Length-1] == '+' ? option : null;
 				c.OptionName  = option;
@@ -1301,13 +1316,20 @@ namespace Optionus
 
 		internal void WriteCommandDescription (TextWriter o, Command c, string commandName)
 		{
-			var name = new string (' ', 8) + (commandName ?? c.Name);
+			var name = new string (' ', 8) + EscapeBraces (commandName ?? c.Name);
+			var help = EscapeBraces (c.Help);
 			if (name.Length < OptionWidth - 1) {
-				WriteDescription (o, name + new string (' ', OptionWidth - name.Length) + c.Help, CommandHelpIndentRemaining, 80, Description_RemWidth);
+				WriteDescription (o, name + new string (' ', OptionWidth - name.Length) + help, CommandHelpIndentRemaining, 80, Description_RemWidth);
 			} else {
 				WriteDescription (o, name, "", 80, 80);
-				WriteDescription (o, CommandHelpIndentStart + c.Help, CommandHelpIndentRemaining, 80, Description_RemWidth);
+				WriteDescription (o, CommandHelpIndentStart + help, CommandHelpIndentRemaining, 80, Description_RemWidth);
 			}
+		}
+
+		// Command names and help are plain text; GetDescription would treat braces as {VALUE} markers.
+		static string EscapeBraces (string s)
+		{
+			return s?.Replace ("{", "{{").Replace ("}", "}}");
 		}
 
 		void WriteDescription (TextWriter o, string value, string prefix, int firstWidth, int remWidth)

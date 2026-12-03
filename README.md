@@ -116,6 +116,10 @@ The public API is otherwise unchanged.
 - Response files are closed when parsing fails part-way; previously the file handle stayed open until garbage collection
 - `ArgumentSource.GetArgumentsFromFile` opens the file on first enumeration, so an enumerable that is never enumerated does not leak a handle
 - A response file that includes itself, directly or indirectly, raises `OptionException` instead of recursing until resources run out (nesting limit: 64)
+- A response file that cannot be read (missing, no access, invalid path) raises `OptionException` with the original error as `InnerException`; previously `FileNotFoundException` and similar escaped, so a positional argument such as `@user` crashed a program that catches only `OptionException`
+- An option that still waits for its value when `--` arrives raises `OptionException` ("Missing required value") at that point. Previously, with a default handler `<>` registered, the option was dropped without an error
+- **Breaking:** the `+`/`-` suffix (`-x+`, `-x-`) applies only to options that take no value. Previously `--count-` on a `count=` option passed `null` (or `0` for `int`); now `-n-` gives `n` the value `-`, and `--count-` is returned as an unprocessed argument
+- Braces in command names and command help text are written as they are; previously `{x}` was shortened to `x` and a single `}` threw `InvalidOperationException` from `help`
 - `CommandSet.GetCompletions` handles a prefix with leading whitespace correctly
 - The "Found {0} option values" error message is now passed to the message localizer before formatting, consistent with the other messages
 - Binary serialization members of `OptionException` are only compiled for `netstandard2.0` (formatter-based serialization is obsolete on .NET 8+)
