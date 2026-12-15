@@ -150,9 +150,9 @@
 //  };
 //  return suite.Run (new string[]{...});
 //
-// CommandSet provides a `help` command, and forwards `help COMMAND`
-// to the registered Command instance by invoking Command.Invoke()
-// with `--help` as an option.
+// CommandSet provides a `help` command. `help COMMAND` writes the option
+// descriptions of the command, or its name and help text if it has no
+// Options. It does not run the command.
 //
 
 using System;
@@ -629,6 +629,7 @@ namespace Optionus
 		public static IEnumerable<string> GetArguments (TextReader reader)
 		{
 			StringBuilder arg = new StringBuilder ();
+			bool quoted = false; // "" is an argument too, not a separator
 
 			string line;
 			while ((line = reader.ReadLine ()) != null) {
@@ -639,6 +640,7 @@ namespace Optionus
 					
 					if (c == '"' || c == '\'') {
 						char end = c;
+						quoted = true;
 						
 						for (i++; i < t; i++){
 							c = line [i];
@@ -647,17 +649,19 @@ namespace Optionus
 								break;
 							arg.Append (c);
 						}
-					} else if (c == ' ') {
-						if (arg.Length > 0) {
+					} else if (c == ' ' || c == '\t') {
+						if (arg.Length > 0 || quoted) {
 							yield return arg.ToString ();
 							arg.Length = 0;
+							quoted = false;
 						}
 					} else
 						arg.Append (c);
 				}
-				if (arg.Length > 0) {
+				if (arg.Length > 0 || quoted) {
 					yield return arg.ToString ();
 					arg.Length = 0;
+					quoted = false;
 				}
 			}
 		}
@@ -819,7 +823,12 @@ namespace Optionus
 
 		protected override void SetItem (int index, Option item)
 		{
+			Option old = Items [index];
 			base.SetItem (index, item);
+			// KeyedCollection.SetItem() handles the 0th name
+			for (int i = 1; i < old.Names.Length; ++i) {
+				Dictionary.Remove (old.Names [i]);
+			}
 			AddImpl (item);
 		}
 
@@ -1005,6 +1014,13 @@ namespace Optionus
 
 		public List<string> Parse (IEnumerable<string> arguments)
 		{
+			return Parse (arguments, out _);
+		}
+
+		// doubleDash: how many returned arguments came before "--", or -1 if there was no "--".
+		internal List<string> Parse (IEnumerable<string> arguments, out int doubleDash)
+		{
+			doubleDash = -1;
 			if (arguments == null)
 				throw new ArgumentNullException ("arguments");
 			OptionContext c = CreateOptionContext ();
@@ -1015,12 +1031,13 @@ namespace Optionus
 			ArgumentEnumerator ae = new ArgumentEnumerator (arguments);
 			foreach (string argument in ae) {
 				++c.OptionIndex;
-				if (argument == "--") {
+				if (process && argument == "--") {
 					// An option still waiting for its value gets none from after "--": report it now,
 					// before the default handler "<>" takes over c.Option and drops it.
 					if (c.Option != null)
 						c.Option.Invoke (c);
 					process = false;
+					doubleDash = unprocessed.Count;
 					continue;
 				}
 				if (!process) {
@@ -1110,7 +1127,8 @@ namespace Optionus
 		}
 
 		private static readonly Regex ValueOption = new Regex (
-			@"^(?<flag>--|-|/)(?<name>[^:=]+)((?<sep>[:=])(?<value>.*))?$");
+			@"^(?<flag>--|-|/)(?<name>[^:=]+)((?<sep>[:=])(?<value>.*))?$",
+			RegexOptions.Singleline); // a value may contain line breaks
 
 		protected bool GetOptionParts (string argument, out string flag, out string name, out string sep, out string value)
 		{
@@ -1149,6 +1167,11 @@ namespace Optionus
 				c.Option     = p;
 				switch (p.OptionValueType) {
 					case OptionValueType.None:
+						// Ignoring the value would turn "--force=false" into "--force".
+						if (v != null)
+							throw new OptionException (string.Format (localizer (
+											"Option '{0}' does not take a value."), c.OptionName),
+									c.OptionName);
 						c.OptionValues.Add (n);
 						c.Option.Invoke (c);
 						break;
@@ -1543,6 +1566,8 @@ namespace Optionus
 		Option      option;
 		CommandSet  commands;
 
+		internal CommandSet Commands => commands;
+
 		public HelpOption (CommandSet commands, Option d)
 			: base (d.Prototype, d.Description, d.MaxValueCount, d.Hidden)
 		{
@@ -1581,8 +1606,9 @@ namespace Optionus
 		{
 			if (item == null)
 				return false;
+			// The help option of a nested set reports to that set only; wrap it again for this one.
 			var help = item as HelpOption;
-			if (help != null)
+			if (help != null && help.Commands == commands)
 				return false;
 			foreach (var n in item.Names) {
 				if (n == "help")
@@ -1854,7 +1880,8 @@ namespace Optionus
 			if (!options.Contains ("?")) {
 				options.Add ("?", "", setHelp, hidden: true);
 			}
-			var extra   = options.Parse (arguments);
+			int doubleDash;
+			var extra   = options.Parse (arguments, out doubleDash);
 			if (extra.Count == 0) {
 				if (showHelp) {
 					return help.Invoke (extra);
@@ -1862,20 +1889,35 @@ namespace Optionus
 				Out.WriteLine (options.MessageLocalizer ($"Use `{Suite} help` for usage."));
 				return 1;
 			}
+			int count   = extra.Count;
 			var command = GetCommand (extra);
 			if (command == null) {
 				help.WriteUnknownCommand (extra [0]);
 				return 1;
 			}
 			if (showHelp) {
-				if (command.Options?.Contains ("help") ?? true) {
+				if (command.Options?.Contains ("help") ?? command is HelpCommand) {
 					extra.Add ("--help");
 					return command.Invoke (extra);
 				}
-				command.Options.WriteOptionDescriptions (Out);
-				return 0;
+				return WriteCommandHelp (command);
 			}
+			// The command parses its own options, so put back the "--" that the parse above consumed.
+			if (doubleDash >= 0 && command.Options != null)
+				extra.Insert (Math.Max (0, doubleDash - (count - extra.Count)), "--");
 			return command.Invoke (extra);
+		}
+
+		// Never runs the command: without Options it could not recognize "--help" and would do its work.
+		internal int WriteCommandHelp (Command command)
+		{
+			if (command is HelpCommand)
+				return command.Invoke (new [] { "--help" });
+			if (command.Options != null)
+				command.Options.WriteOptionDescriptions (Out);
+			else
+				options.WriteCommandDescription (Out, command, null);
+			return 0;
 		}
 
 		internal Command GetCommand (List<string> extra)
@@ -1961,11 +2003,7 @@ namespace Optionus
 				WriteUnknownCommand (extra [0]);
 				return 1;
 			}
-			if (command.Options != null) {
-				command.Options.WriteOptionDescriptions (CommandSet.Out);
-				return 0;
-			}
-			return command.Invoke (new [] { "--help" });
+			return CommandSet.WriteCommandHelp (command);
 		}
 
 		List<KeyValuePair<string, Command>> GetCommands ()

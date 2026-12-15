@@ -309,20 +309,43 @@ namespace Optionus.Tests
 		}
 
 		[Fact]
-		public void Run_HelpCommandSendsHelpOption ()
+		public void Run_HelpDoesNotRunCommandWithoutOptions ()
 		{
-			var e = new Command ("echo");
-			e.Run = (args) => e.CommandSet.Out.WriteLine (string.Join (" ", args));
-
+			var ran = false;
 			var o = new StringWriter ();
 			var c = new CommandSet ("set", output:o, error: Console.Error) {
-				e,
+				new Command ("echo", "Print the arguments") { Run = args => ran = true },
+				new CommandSet ("nested") {
+					new Command ("purge", "Delete everything") { Run = args => ran = true },
+				},
 			};
-			Assert.Equal (0, c.Run (new [] { "help", "echo" }));
+			var echo  = $"        echo                 Print the arguments{Environment.NewLine}";
+			var purge = $"        purge                Delete everything{Environment.NewLine}";
+			foreach (var (args, expected) in new [] {
+					(new [] { "help", "echo" }, echo),
+					(new [] { "echo", "--help" }, echo),
+					(new [] { "help", "nested", "purge" }, purge),
+					(new [] { "nested", "purge", "--help" }, purge),
+			}) {
+				o.GetStringBuilder ().Clear ();
+				Assert.Equal (0, c.Run (args));
+				Assert.Equal (expected, o.ToString ());
+				Assert.False (ran);
+			}
+		}
 
-			var expected    = $"--help{Environment.NewLine}";
-			var actual      = o.ToString ();
-			Assert.Equal (expected, actual);
+		[Fact]
+		public void Run_HelpOnHelpCommandOfNestedSet ()
+		{
+			var o = new StringWriter ();
+			var c = new CommandSet ("set", output:o, error: Console.Error) {
+				new CommandSet ("nested") {
+					new HelpCommand (),
+					new Command ("foo", "nested foo help"),
+				},
+			};
+			Assert.Equal (0, c.Run (new [] { "help", "nested", "help" }));
+			Assert.Contains ("Usage: nested COMMAND [OPTIONS]", o.ToString ());
 		}
 
 		[Fact]

@@ -173,5 +173,110 @@ namespace Optionus.Tests
 			};
 			Assert.Equal (new[]{"foo"}, c.GetCompletions ("  f x").ToArray ());
 		}
+
+		[Fact]
+		[Trait ("Category", "Security")]
+		public void DoubleDashReachesTheSubCommand ()
+		{
+			bool force = false;
+			List<string> args = null;
+			var c = new CommandSet ("t", new StringWriter (), new StringWriter ()) {
+				new Command ("rm") {
+					Options = new OptionSet () { { "f", v => force = v != null } },
+					Run = a => args = a.ToList (),
+				},
+				new CommandSet ("nested") {
+					new Command ("rm") {
+						Options = new OptionSet () { { "f", v => force = v != null } },
+						Run = a => args = a.ToList (),
+					},
+				},
+				new Command ("raw") { Run = a => args = a.ToList () },
+			};
+			Assert.Equal (0, c.Run (new[]{"rm", "a", "--", "-f"}));
+			Assert.False (force);
+			Assert.Equal (new[]{"a", "-f"}, args);
+
+			Assert.Equal (0, c.Run (new[]{"nested", "rm", "--", "-f", "--", "b"}));
+			Assert.False (force);
+			Assert.Equal (new[]{"-f", "--", "b"}, args);
+
+			// A command without Options gets plain arguments, as before.
+			Assert.Equal (0, c.Run (new[]{"raw", "--", "-f"}));
+			Assert.Equal (new[]{"-f"}, args);
+
+			Assert.Equal (0, c.Run (new[]{"rm", "-f", "a"}));
+			Assert.True (force);
+			Assert.Equal (new[]{"a"}, args);
+		}
+
+		[Fact]
+		public void OnlyTheFirstDoubleDashIsConsumed ()
+		{
+			var p = new OptionSet () { { "a", v => {} } };
+			Assert.Equal (new[]{"git", "checkout", "--", "file"},
+					p.Parse (new[]{"--", "git", "checkout", "--", "file"}));
+		}
+
+		[Fact]
+		[Trait ("Category", "Security")]
+		public void ValueOnOptionWithoutValueIsRejected ()
+		{
+			bool force = false;
+			var p = new OptionSet () { { "force", v => force = v != null } };
+			var e = Assert.Throws<OptionException> (() => p.Parse (new[]{"--force=false"}));
+			Assert.Equal ("--force", e.OptionName);
+			Assert.False (force);
+		}
+
+		[Fact]
+		[Trait ("Category", "Security")]
+		public void HelpOptionOfNestedSetDoesNotRunTheCommand ()
+		{
+			bool ran = false, help = false;
+			var output = new StringWriter ();
+			var c = new CommandSet ("t", output, new StringWriter ()) {
+				new CommandSet ("db") {
+					{ "help", "show help", v => help = v != null },
+					new Command ("drop") {
+						Options = new OptionSet () { { "x", "drop option", v => {} } },
+						Run = a => ran = true,
+					},
+				},
+			};
+			Assert.Equal (0, c.Run (new[]{"db", "drop", "--help"}));
+			Assert.False (ran);
+			Assert.True (help);
+			Assert.Contains ("drop option", output.ToString ());
+		}
+
+		[Theory]
+		[InlineData ("--message=a\nb", "a\nb")]
+		[InlineData ("-m=a\n", "a\n")]
+		public void ValueKeepsLineBreaks (string argument, string expected)
+		{
+			string m = null;
+			var p = new OptionSet () { { "m|message=", v => m = v } };
+			Assert.Empty (p.Parse (new[]{argument}));
+			Assert.Equal (expected, m);
+		}
+
+		[Fact]
+		public void ResponseFileKeepsEmptyQuotedArgumentsAndSplitsOnTabs ()
+		{
+			Assert.Equal (new[]{"-n", "", "--force", "a\tb", ""},
+					ArgumentSource.GetArguments (new StringReader ("-n \"\"\t--force  'a\tb'\n\n''")));
+		}
+
+		[Fact]
+		public void ReplacedOptionDropsItsAliases ()
+		{
+			string called = null;
+			var p = new OptionSet () { { "a|alpha|x", v => called = "old" } };
+			var other = new OptionSet () { { "b|x", v => called = "new" } };
+			p [0] = other [0];
+			Assert.Equal (new[]{"--alpha"}, p.Parse (new[]{"--alpha", "-x"}));
+			Assert.Equal ("new", called);
+		}
 	}
 }

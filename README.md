@@ -24,7 +24,7 @@ Fork maintained by **vdasus**.
 - Option prototypes: `"v|verbose"`, `"n|name="` (required value), `"l|level:"` (optional value)
 - Short, long and Windows-style prefixes: `-v`, `--verbose`, `/verbose`
 - Values as `-n=foo`, `-n:foo`, `-n foo`
-- Bundling: `-abc` is the same as `-a -b -c`; `-Dname=value`
+- Bundling: `-abc` is the same as `-a -b -c`; `-Dname=value`. In a bundle everything after the option letter is the value, as in getopt: `-vn=foo` gives `n` the value `=foo`, while `-n=foo` gives `foo`. Write `-vnfoo` or `-v -n=foo`
 - Boolean switches: `-x+` / `-x-`
 - Typed values through `TypeConverter`: `int`, `enum`, `Nullable<T>`, custom types
 - Key/value options: `-Dkey=value`
@@ -95,7 +95,8 @@ var suite = new CommandSet("tool") {
 return suite.Run(args);
 ```
 
-`tool help` and `tool help build` are provided automatically.
+`tool help` and `tool help build` are provided automatically. For a command without `Options`, help shows its name
+and help text.
 
 ## Migrating from NDesk.Options or Mono.Options
 
@@ -119,6 +120,14 @@ The public API is otherwise unchanged.
 - A response file that cannot be read (missing, no access, invalid path) raises `OptionException` with the original error as `InnerException`; previously `FileNotFoundException` and similar escaped, so a positional argument such as `@user` crashed a program that catches only `OptionException`
 - An option that still waits for its value when `--` arrives raises `OptionException` ("Missing required value") at that point. Previously, with a default handler `<>` registered, the option was dropped without an error
 - **Breaking:** the `+`/`-` suffix (`-x+`, `-x-`) applies only to options that take no value. Previously `--count-` on a `count=` option passed `null` (or `0` for `int`); now `-n-` gives `n` the value `-`, and `--count-` is returned as an unprocessed argument
+- **Breaking:** a value on an option that takes none (`--force=false`) raises `OptionException` ("Option '--force' does not take a value."). Previously the value was ignored and the option was switched on; use `--force-` to switch it off
+- **Breaking:** `--` reaches the sub-command: `tool rm -- -f` passes `-f` to `rm` as a plain argument. Previously `CommandSet` removed the `--`, and `rm` parsed `-f` as an option. A `Command` without `Options` receives its arguments without the `--`, as before; a `Command` that has `Options` and overrides `Invoke` sees the `--` in its arguments
+- Only the first `--` is removed; later ones are returned as arguments. Previously every `--` was dropped
+- A `help` option declared in a nested `CommandSet` shows the help of the command. Previously `tool nested command --help` ran the command
+- An option value may contain line breaks. Previously `--message=...` with a line break was returned as an unprocessed argument, and a trailing line break was removed
+- Response files keep empty quoted arguments (`""`) and accept tabs as separators. Previously `-n "" --force` gave `n` the value `--force`
+- Replacing an option in an `OptionSet` by index removes the aliases of the old option
+- **Breaking:** `help COMMAND` and `COMMAND --help` do not run a command that has no `Options`; they write its name and help text. Previously the command ran with `--help` as an argument. A command that handles `--help` itself must declare a `help` option in `Options`
 - Braces in command names and command help text are written as they are; previously `{x}` was shortened to `x` and a single `}` threw `InvalidOperationException` from `help`
 - `CommandSet.GetCompletions` handles a prefix with leading whitespace correctly
 - The "Found {0} option values" error message is now passed to the message localizer before formatting, consistent with the other messages
