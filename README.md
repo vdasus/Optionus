@@ -117,13 +117,15 @@ The public API is otherwise unchanged.
 - Response files are closed when parsing fails part-way; previously the file handle stayed open until garbage collection
 - `ArgumentSource.GetArgumentsFromFile` opens the file on first enumeration, so an enumerable that is never enumerated does not leak a handle
 - A response file that includes itself, directly or indirectly, raises `OptionException` instead of recursing until resources run out (nesting limit: 64)
-- A response file that cannot be read (missing, no access, invalid path) raises `OptionException` with the original error as `InnerException`; previously `FileNotFoundException` and similar escaped, so a positional argument such as `@user` crashed a program that catches only `OptionException`
+- A response file that cannot be read (missing, no access, invalid path, read error) raises `OptionException` with the original error as `InnerException`; previously `FileNotFoundException` and similar escaped, so a positional argument such as `@user` crashed a program that catches only `OptionException`
 - An option that still waits for its value when `--` arrives raises `OptionException` ("Missing required value") at that point. Previously, with a default handler `<>` registered, the option was dropped without an error
 - **Breaking:** the `+`/`-` suffix (`-x+`, `-x-`) applies only to options that take no value. Previously `--count-` on a `count=` option passed `null` (or `0` for `int`); now `-n-` gives `n` the value `-`, and `--count-` is returned as an unprocessed argument
-- **Breaking:** a value on an option that takes none (`--force=false`) raises `OptionException` ("Option '--force' does not take a value."). Previously the value was ignored and the option was switched on; use `--force-` to switch it off
+- **Breaking:** a value on an option that takes none (`--force=false`) raises `OptionException` ("Option '--force' does not take a value."). Previously the value was ignored and the option was switched on; use `--force-` to switch it off. The same applies after the suffix: `--force+=false` raises `OptionException`
 - **Breaking:** `--` reaches the sub-command: `tool rm -- -f` passes `-f` to `rm` as a plain argument. Previously `CommandSet` removed the `--`, and `rm` parsed `-f` as an option. A `Command` without `Options` receives its arguments without the `--`, as before; a `Command` that has `Options` and overrides `Invoke` sees the `--` in its arguments
 - Only the first `--` is removed; later ones are returned as arguments. Previously every `--` was dropped
 - A `help` option declared in a nested `CommandSet` shows the help of the command. Previously `tool nested command --help` ran the command
+- **Breaking:** a command that declares its own `help` option receives `--help` as its first argument. Previously it came last, so `tool commit --help -m` ran `commit` with `--help` as the value of `-m`; now `-m` raises `OptionException` for the missing value. To pass the text itself, write `-m=--help`
+- Commands in a `CommandSet` nested two or more levels deep write to the `Out` and `Error` of the outermost set. Previously they kept the writers of the inner set
 - An option value may contain line breaks. Previously `--message=...` with a line break was returned as an unprocessed argument, and a trailing line break was removed
 - Response files keep empty quoted arguments (`""`) and accept tabs as separators. Previously `-n "" --force` gave `n` the value `--force`
 - Replacing an option in an `OptionSet` by index removes the aliases of the old option

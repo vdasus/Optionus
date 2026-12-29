@@ -278,5 +278,86 @@ namespace Optionus.Tests
 			Assert.Equal (new[]{"--alpha"}, p.Parse (new[]{"--alpha", "-x"}));
 			Assert.Equal ("new", called);
 		}
+
+		[Fact]
+		[Trait ("Category", "Security")]
+		public void HelpIsNotTakenAsTheValueOfACommandOption ()
+		{
+			string m = null;
+			bool help = false, ran = false;
+			var c = new CommandSet ("t", new StringWriter (), new StringWriter ()) {
+				new Command ("commit") {
+					Options = new OptionSet () {
+						{ "m=", v => m = v },
+						{ "help", v => help = v != null },
+					},
+					Run = a => ran = true,
+				},
+			};
+			var e = Assert.Throws<OptionException> (() => c.Run (new[]{"commit", "--help", "-m"}));
+			Assert.Equal ("-m", e.OptionName);
+			Assert.True (help);
+			Assert.False (ran);
+			Assert.Null (m);
+		}
+
+		[Theory]
+		[Trait ("Category", "Security")]
+		[InlineData ("--force+=false", "--force+")]
+		[InlineData ("--force-=true", "--force-")]
+		[InlineData ("-f+:", "-f+")]
+		public void ValueAfterBooleanSuffixIsRejected (string argument, string optionName)
+		{
+			bool called = false;
+			var p = new OptionSet () { { "f|force", v => called = true } };
+			var e = Assert.Throws<OptionException> (() => p.Parse (new[]{argument}));
+			Assert.Equal (optionName, e.OptionName);
+			Assert.False (called);
+		}
+
+		[Fact]
+		public void DeeplyNestedSetUsesTheWritersOfTheOuterSet ()
+		{
+			var output = new StringWriter ();
+			var error = new StringWriter ();
+			var command = new Command ("x");
+			var outer = new CommandSet ("outer", output, error) {
+				new CommandSet ("mid") {
+					new CommandSet ("inner") { command },
+				},
+			};
+			Assert.Same (output, command.CommandSet.Out);
+			Assert.Same (error, command.CommandSet.Error);
+		}
+
+		[Fact]
+		public void ResponseFileReadErrorRaisesOptionException ()
+		{
+			// Both files open without an error and fail on the first read.
+			const string unreadable = "/proc/self/mem";
+			if (File.Exists (unreadable)) {
+				AssertReadError (unreadable);
+				return;
+			}
+			string file = Path.GetTempFileName ();
+			try {
+				File.WriteAllText (file, "-v");
+				using (var locked = new FileStream (file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+					locked.Lock (0, locked.Length);
+					AssertReadError (file);
+				}
+			}
+			finally {
+				File.Delete (file);
+			}
+		}
+
+		static void AssertReadError (string file)
+		{
+			var p = new OptionSet () { new ResponseFileSource () };
+			var e = Assert.Throws<OptionException> (() => p.Parse (new[]{"@" + file}));
+			Assert.Equal (file, e.OptionName);
+			Assert.IsAssignableFrom<IOException> (e.InnerException);
+		}
 	}
 }

@@ -615,14 +615,28 @@ namespace Optionus
 			}
 			catch (Exception e) when (e is IOException || e is UnauthorizedAccessException ||
 					e is ArgumentException || e is NotSupportedException) {
-				// Callers catch OptionException for bad user input; a missing file is bad input, not a crash.
-				throw new OptionException (
-						string.Format ("Cannot read response file '{0}': {1}", file, e.Message), file, e);
+				throw CannotReadFile (file, e);
 			}
-			using (reader) {
-				foreach (string arg in GetArguments (reader))
-					yield return arg;
+			using (reader)
+			using (IEnumerator<string> args = GetArguments (reader).GetEnumerator ()) {
+				while (true) {
+					try {
+						if (!args.MoveNext ())
+							break;
+					}
+					catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) {
+						throw CannotReadFile (file, e);
+					}
+					yield return args.Current;
+				}
 			}
+		}
+
+		// Callers catch OptionException for bad user input; an unreadable file is bad input, not a crash.
+		static OptionException CannotReadFile (string file, Exception e)
+		{
+			return new OptionException (
+					string.Format ("Cannot read response file '{0}': {1}", file, e.Message), file, e);
 		}
 
 		// Cribbed from mcs/driver.cs:LoadArgs(string)
@@ -1183,7 +1197,7 @@ namespace Optionus
 				return true;
 			}
 			// no match; is it a bool option?
-			if (ParseBool (argument, n, c))
+			if (ParseBool (argument, f, n, v, c))
 				return true;
 			// is it a bundled option?
 			if (ParseBundledValue (f, string.Concat (n + s + v), c))
@@ -1211,13 +1225,17 @@ namespace Optionus
 			}
 		}
 
-		private bool ParseBool (string option, string n, OptionContext c)
+		private bool ParseBool (string option, string f, string n, string value, OptionContext c)
 		{
 			Option p;
 			string rn;
 			if (n.Length >= 1 && (n [n.Length-1] == '+' || n [n.Length-1] == '-') &&
 					Contains ((rn = n.Substring (0, n.Length-1))) &&
 					this [rn].OptionValueType == OptionValueType.None) {
+				if (value != null)
+					throw new OptionException (string.Format (localizer (
+									"Option '{0}' does not take a value."), f + n),
+							f + n);
 				p = this [rn];
 				string v = n [n.Length-1] == '+' ? option : null;
 				c.OptionName  = option;
@@ -1797,10 +1815,19 @@ namespace Optionus
 			}
 
 			nestedCommands.options      = this.options;
-			nestedCommands.outWriter    = this.outWriter;
-			nestedCommands.errorWriter  = this.errorWriter;
+			nestedCommands.SetWriters (outWriter, errorWriter);
 
 			return this;
+		}
+
+		void SetWriters (TextWriter output, TextWriter error)
+		{
+			outWriter   = output;
+			errorWriter = error;
+			if (NestedCommandSets == null)
+				return;
+			foreach (var nc in NestedCommandSets)
+				nc.SetWriters (output, error);
 		}
 
 		bool AlreadyAdded (CommandSet value)
@@ -1897,7 +1924,8 @@ namespace Optionus
 			}
 			if (showHelp) {
 				if (command.Options?.Contains ("help") ?? command is HelpCommand) {
-					extra.Add ("--help");
+					// First, so that an option still waiting for its value cannot take it.
+					extra.Insert (0, "--help");
 					return command.Invoke (extra);
 				}
 				return WriteCommandHelp (command);
